@@ -59,7 +59,7 @@ async function copyFiles() {
     }
   }
 
-  removePackSourceFolders();
+  await removePackSourceFolders();
 }
 
 /**
@@ -89,7 +89,30 @@ export function watch() {
   );
 }
 
-export const build = gulp.series(clean, gulp.parallel(buildCode, buildStyles, copyFiles));
+/**
+ * Foundry rejects the entire package if a declared asset is missing.
+ */
+export async function verify() {
+  const manifest = await fs.readJson(path.join(distDirectory, 'system.json'));
+  const files = [
+    ...manifest.scripts,
+    ...manifest.esmodules,
+    ...manifest.styles,
+    ...manifest.languages.map((language) => language.path),
+    ...manifest.packs.map((pack) => path.join(pack.path, 'CURRENT')),
+    ...manifest.packs.map((pack) => pack.banner).filter(Boolean),
+    ...(manifest.background ? [manifest.background] : []),
+  ];
+
+  for (const file of files) {
+    const relative = file.replace(`systems/${packageId}/`, '');
+    const target = path.join(distDirectory, relative);
+    const stat = fs.statSync(target, { throwIfNoEntry: false });
+    if (!stat?.isFile() || !stat.size) throw new Error(`Missing or empty package file: ${target}`);
+  }
+}
+
+export const build = gulp.series(clean, gulp.parallel(buildCode, buildStyles, copyFiles), verify);
 
 /********************/
 /*      CLEAN       */
